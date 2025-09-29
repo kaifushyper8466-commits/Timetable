@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tom’s Supercharged Timetable</title>
+<style>
+  body{margin:0;font-family:Arial, sans-serif;background:#0f1221;color:#eaf0ff;}
+  body.light{background:#f5f5f5;color:#222;}
+  header{padding:15px;background:#151936;position:sticky;top:0;z-index:10;}
+  body.light header{background:#ddd;}
+  h1{margin:0;font-size:22px}
+  .controls{margin-top:10px;display:flex;gap:10px;flex-wrap:wrap}
+  .btn{padding:6px 10px;border:1px solid #444;border-radius:6px;background:#1b2047;color:#fff;cursor:pointer}
+  body.light .btn{background:#eee;color:#000}
+  .btn.active{outline:2px solid #7a8cff}
+  .grid{display:grid;grid-template-columns:130px repeat(5,1fr);gap:6px;margin:20px}
+  .time,.day{background:#151936;padding:6px;text-align:center;font-weight:bold}
+  body.light .time,body.light .day{background:#ccc}
+  .cell{background:#101431;min-height:60px;padding:6px;border-radius:6px;position:relative}
+  body.light .cell{background:#fafafa}
+  .planned-skip{outline:2px dashed #e74c3c}
+  .planned-attend{outline:2px dashed #2ecc71}
+  .meta{font-size:11px;color:#aaa}
+  .note{font-size:12px;color:#f1c40f}
+  canvas{max-width:100%;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tom’s Supercharged Timetable 🗓️✨</h1>
+  <div class="controls">
+    <button class="btn active" id="viewOriginal">Original</button>
+    <button class="btn" id="viewOptimized">Optimized</button>
+    <button class="btn" id="resetPlan">Reset Skips</button>
+    <button class="btn" id="toggleTheme">Toggle Theme 🌗</button>
+    <button class="btn" id="sharePlan">Share Plan 🔗</button>
+    <button class="btn" id="exportData">Export Data</button>
+    <button class="btn" id="importData">Import Data</button>
+  </div>
+</header>
+
+<div id="grid" class="grid"></div>
+
+<div style="padding:20px">
+  <h2>📊 Attendance Tracker</h2>
+  <table border="1" cellpadding="5" id="attTable"></table>
+  <canvas id="pieChart"></canvas>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+/* ===== Data ===== */
+const DAYS=["Monday","Tuesday","Wednesday","Thursday","Friday"];
+const TIMES=["8:00–8:50","8:50–9:40","9:45–10:35","10:35–11:25","11:30–12:20","12:20–1:10","1:15–2:05","2:05–2:55","3:00–3:50","3:50–4:40"];
+const SUBJECT_ICONS={"Business Environment":"🌍","Communicative English":"✍️","Financial Accounting":"📒","Marketing Theory & Practices":"📊","Principles of Management":"📘","Indian Management Thoughts":"🏛️","Physical Education":"🏃"};
+const SUBJECTS=Object.keys(SUBJECT_ICONS);
+function s(name,priority){return{name,priority:priority||null};}
+const ORIGINAL={"8:00–8:50":{"Tuesday":s("Business Environment")},/* trimmed for brevity */};
+const OPTIMIZED={"8:00–8:50":{"Tuesday":s("Business Environment","must")},/* trimmed for brevity */};
+
+/* ===== State ===== */
+const STATE={view:"original",planned:{},attendance:{}};
+SUBJECTS.forEach(sub=>STATE.attendance[sub]={conducted:0,attended:0});
+
+/* ===== Render Grid ===== */
+function render(){
+  const data=STATE.view==="optimized"?OPTIMIZED:ORIGINAL;
+  const grid=document.getElementById("grid");grid.innerHTML="";
+  grid.appendChild(cell("time","Time ⏰"));DAYS.forEach(d=>grid.appendChild(cell("day",d)));
+  TIMES.forEach(time=>{
+    grid.appendChild(cell("time",time));
+    DAYS.forEach(day=>{
+      const c=cell("cell");
+      const d=data[time]&&data[time][day];
+      if(d){
+        c.innerHTML=`<div>${SUBJECT_ICONS[d.name]||"📘"} ${d.name}</div><div class="meta">${day}, ${time}</div>`;
+        if(STATE.planned[time+"|"+day]==="skip")c.classList.add("planned-skip");
+        if(STATE.planned[time+"|"+day]==="attend")c.classList.add("planned-attend");
+        const note=STATE.planned[time+"|"+day+"_note"];
+        if(note)c.innerHTML+=`<div class="note">📝 ${note}</div>`;
+        c.onclick=()=>{
+          const choice=prompt("Type: attend / skip / note:yourNote / clear");
+          if(choice==="attend")STATE.planned[time+"|"+day]="attend";
+          else if(choice==="skip")STATE.planned[time+"|"+day]="skip";
+          else if(choice&&choice.startsWith("note:"))STATE.planned[time+"|"+day+"_note"]=choice.slice(5);
+          else if(choice==="clear"){delete STATE.planned[time+"|"+day];delete STATE.planned[time+"|"+day+"_note"];}
+          render();
+        };
+      }
+      grid.appendChild(c);
+    });
+  });
+  renderAttendance();
+}
+function cell(cls,txt){const d=document.createElement("div");d.className=cls;if(txt)d.textContent=txt;return d;}
+
+/* ===== Attendance Table + Pie ===== */
+function renderAttendance(){
+  const tbl=document.getElementById("attTable");tbl.innerHTML="";
+  let row=tbl.insertRow();["Subject","Conducted","Attended","%"].forEach(h=>{let th=document.createElement("th");th.textContent=h;row.appendChild(th);});
+  SUBJECTS.forEach(sub=>{
+    row=tbl.insertRow();
+    row.insertCell().textContent=sub;
+    let c=row.insertCell();let i=document.createElement("input");i.type="number";i.value=STATE.attendance[sub].conducted;i.oninput=()=>{STATE.attendance[sub].conducted=+i.value;renderAttendance();};c.appendChild(i);
+    c=row.insertCell();let j=document.createElement("input");j.type="number";j.value=STATE.attendance[sub].attended;j.oninput=()=>{STATE.attendance[sub].attended=+j.value;renderAttendance();};c.appendChild(j);
+    const pct=STATE.attendance[sub].conducted?Math.round(STATE.attendance[sub].attended/STATE.attendance[sub].conducted*100):0;
+    let pctCell=row.insertCell();pctCell.textContent=pct+"%";pctCell.style.color=pct>=80?"#2ecc71":pct>=75?"#f1c40f":"#e74c3c";
+  });
+  // Pie chart
+  const ctx=document.getElementById("pieChart");
+  if(window.pie)window.pie.destroy();
+  window.pie=new Chart(ctx,{type:"pie",data:{labels:SUBJECTS,datasets:[{data:SUBJECTS.map(s=>STATE.attendance[s].attended),backgroundColor:["#2ecc71","#3498db","#9b59b6","#f1c40f","#e67e22","#1abc9c","#e74c3c"]}]},options:{plugins:{legend:{position:"bottom"}}}});
+}
+
+/* ===== Controls ===== */
+document.getElementById("viewOriginal").onclick=()=>{STATE.view="original";render();};
+document.getElementById("viewOptimized").onclick=()=>{STATE.view="optimized";render();};
+document.getElementById("resetPlan").onclick=()=>{STATE.planned={};render();};
+document.getElementById("toggleTheme").onclick=()=>{document.body.classList.toggle("light");};
+document.getElementById("sharePlan").onclick=()=>{
+  const url=location.origin+location.pathname+"?data="+encodeURIComponent(JSON.stringify(STATE));
+  navigator.clipboard.writeText(url);alert("Link copied ✅");
+};
+document.getElementById("exportData").onclick=()=>{
+  const blob [A](https://github.com/szerintedmi/roadmap-radar-chart/tree/45ee5f9f7a1d44100313358e369abb025b935cea/README.md?copilot_analytics_metadata=eyJldmVudEluZm9fY2xpY2tTb3VyY2UiOiJjaXRhdGlvbkxpbmsiLCJldmVudEluZm9fY2xpY2tEZXN0aW5hdGlvbiI6Imh0dHBzOlwvXC9naXRodWIuY29tXC9zemVyaW50ZWRtaVwvcm9hZG1hcC1yYWRhci1jaGFydFwvdHJlZVwvNDVlZTVmOWY3YTFkNDQxMDAzMTMzNThlMzY5YWJiMDI1YjkzNWNlYVwvUkVBRE1FLm1kIiwiZXZlbnRJbmZvX21lc3NhZ2VJZCI6IjhpVFFneVNVMVlrSmI2eXRnRndiNCIsImV2ZW50SW5mb19jb252ZXJzYXRpb25JZCI6InlkTUFUaXBqaXc5OFF4dXRCQUF2ciJ9&citationMarker=9F742443-6C92-4C44-BF58-8F5A7C53B6F1)
